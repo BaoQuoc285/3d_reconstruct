@@ -1,0 +1,78 @@
+"""M7 trên scene giả lập: thay output SAM/WAFT bằng mask và flow tính từ GT, chạy toàn bộ phần hình học."""
+import numpy as np
+import pytest
+
+from artrec.geometry.joints import REVOLUTE, PRISMATIC
+from artrec.geometry.se3 import inv_T
+from artrec.motion.camera import estimate_cameras, residual_flow, moving_map
+from artrec.motion.estimate import estimate_motion, eval_motion
+from artrec.motion.flow import motion_flow, save_flow, fb_check
+from artrec.eval.metrics import camera_errors, mask_iou
+from artrec.scene import Scene, GroundTruth, save_mask, fid, IGNORE
+from artrec.synth import make_scene
+
+
+def make_motion_inputs(root, work):
+    sc = Scene(root)
+    gt = GroundTruth(root / "gt", allow=True)
+    T = sc.n_frames
+    for t in range(T):
+        lab = gt.labels(t)
+        save_mask(work / "masks" / "obj" / f"{fid(t)}.png", (lab >= 1) & (lab < IGNORE))
+    for t in range(T - 1):
+        fw, _ = motion_flow(sc.depth(t), gt.labels(t), sc.depth(t + 1), sc.K, gt, t, t + 1)
+        bw, _ = motion_flow(sc.depth(t + 1), gt.labels(t + 1), sc.depth(t), sc.K, gt, t + 1, t)
+        save_flow(work / "flow", t, fw, bw, fb_check(fw, bw))
+    return sc, gt
+
+
+@pytest.fixture(scope="module", params=[REVOLUTE, PRISMATIC])
+def data(tmp_path_factory, request):
+    d = tmp_path_factory.mktemp(request.param)
+    root = make_scene(d / "scene", kind=request.param, T=8, H=96, W=128)
+    sc, gt = make_motion_inputs(root, d / "work")
+    return root, d, sc, gt, request.param
+
+
+def test_camera_and_residual(data):
+    root, d, sc, gt, kind = data
+    from artrec.motion.estimate import load_inputs
+    obj, hand, flows = load_inputs(sc, d / "work", {})
+    depths = sc.depths()
+    C, st = estimate_cameras(depths, flows, ~obj & (depths > 0), sc.K, thresh=0.01, iters=300)
+    e = camera_errors(C, gt.cameras)
+    assert e["rot_err_deg_max"] < 0.2 and e["trans_err_m_max"] < 0.005, e
+    pred, ref = [], []
+    for t in range(sc.n_frames - 1):
+        _, s = residual_flow(depths[t], flows[t][0], sc.K, C[t + 1] @ inv_T(C[t]))
+        pred.append(moving_map(s, obj[t], flows[t][1]))
+        ref.append(gt.labels(t) == 2)
+    P, R = np.stack(pred), np.stack(ref)
+    # B1 chỉ dùng residual 2D: chuyển động dọc tia nhìn cho |r| nhỏ => recall thấp.
+    # Đo được: cửa recall ~0.52; ngăn kéo trượt về phía camera recall 0 (moving map rỗng).
+    if P.sum():
+        assert (P & R).sum() / P.sum() > 0.95
+    if kind == REVOLUTE:
+        assert (P & R).sum() / R.sum() > 0.4
+
+
+def test_full_motion_estimation(data):
+    root, d, sc, gt, kind = data
+    cfg = {"ransac_thresh_m": 0.01, "ransac_iters": 300, "group_thresh_m": 0.01, "group_iters": 100, "min_group": 20,
+           "n_tracks": 1500, "n_outer": 2,
+           "factor_graph": {"n_flow_per_pair_label": 150, "max_nfev": 30, "sigma_flow_px": 1.0}}
+    estimate_motion(root, d / "out", d / "work", cfg)
+    r = eval_motion(root, d / "out")
+    assert r["n_parts_pred"] == 1, r
+    j = r["joints"][2]
+    assert j["type_correct"], r
+    assert j["axis_err_deg"] < 3, r
+    if kind == REVOLUTE:
+        assert j["pivot_err_m"] < 0.02, r
+        assert j["q_err_mean"] < 3, r       # độ
+    else:
+        assert j["q_err_mean"] < 0.01, r    # m
+    # Track nối từ flow (ảnh 96x128, depth pixel gần nhất) nhiễu cỡ cm và kéo camera lệch so với RANSAC
+    # (ablation đo được: đủ factor 0.68 độ, bỏ track 0.28 độ, cố định camera 0.12 độ). Không chỉnh sigma ở đây.
+    assert r["camera"]["rot_err_deg_max"] < 1.0, r
+    assert r["moving_map_miou"] > 0.7, r

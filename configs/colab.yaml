@@ -1,0 +1,24 @@
+# Đường dẫn trên VM Colab (scripts/colab/setup_models.sh tạo ra). Ghép với default.yaml: --config configs/default.yaml --config configs/colab.yaml
+models:
+  omni:
+    python: /content/envs/omni/bin/python
+    repo: /content/third_party/Hunyuan3D-Omni
+  hunyuan21:
+    python: /content/envs/hunyuan21/bin/python
+    repo: /content/third_party/Hunyuan3D-2.1
+  xpart:
+    python: /content/envs/xpart/bin/python
+    repo: /content/third_party/Hunyuan3D-Part/XPart
+  sam3:
+    python: /content/envs/sam3/bin/python
+    version: sam3.1
+  waft:
+    python: /content/envs/waft/bin/python
+    repo: /content/third_party/WAFT
+    cfg: config/a1/tar-c-t.json     # CẦN XÁC MINH: config khớp checkpoint a1 khuyên dùng trong README
+    ckpt: /content/weights/waft/waft_a1.pth
+  tapip3d:
+    python: /content/envs/tapip3d/bin/python
+    repo: /content/third_party/TAPIP3D
+    ckpt: /content/third_party/TAPIP3D/checkpoints/tapip3d_final.pth
+    resolution_factor: 2

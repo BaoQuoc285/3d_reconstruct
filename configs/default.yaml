@@ -1,0 +1,81 @@
+# Hyperparameter chung. Chỉnh trên scene riêng, giữ cố định khi chạy scene test (docs/DESIGN.md).
+# Ngưỡng "Đạt khi" của PLAN.md không nằm ở đây (không được chỉnh để đạt).
+seed: 1234
+seeds: [1234, 1235, 1236]        # M3: cùng 3 seed cho mọi cấu hình
+
+fusion:
+  voxel: 0.003                    # m, downsample sau state fusion (từng part)
+  max_per_frame: 50000
+  erode_px: 2                     # bỏ pixel sát biên giữa các nhãn
+
+gen:
+  t_ref: first                    # first | last | min_q | max_q | số frame  (M4 so first với max_q)
+  n_points: 2048                  # FPS trước khi chuẩn hóa (paper: 512 / 1024 / 2048)
+  steps: 50
+  octree_resolution: 512
+  guidance_scale: 4.5
+  flashvdm: false
+
+align:
+  methods: [denorm, icp, icp_vis] # B (Omni); A (Hunyuan3D-2.1) luôn dùng multistart, multistart_vis
+  n_samples: 20000
+  trim: 0.8
+
+split:
+  method: xpart                   # xpart | nearest
+  box_margin: 0.02                # m
+  box_frame: pca                  # pca | world
+  min_frac_in_box: 0.3
+
+free_space:
+  tau: 0.02                       # m, docs/DESIGN.md A6
+  min_filter_px: 0                # 0 = đúng định nghĩa DESIGN (pixel gần nhất). >0: depth min lân cận (đề xuất, chờ duyệt)
+
+collision:
+  tol: 0.005                      # m
+  remove: base                    # base | moving | none : bỏ vertex sinh của base nằm trong part động ở q_t quan sát
+
+merge:
+  voxel: 0.005                    # m, TSDF
+  gen_min_dist: 0.01              # m, bề mặt sinh chỉ giữ nếu cách bề mặt đo > 1 cm
+  bounds_margin: 0.05
+
+eval:
+  visible_depth_tol: 0.02         # m, điểm "thấy" khi |z - D| < 2 cm
+  n_samples: 100000               # điểm mẫu / part (thưa hơn thì sàn Chamfer do lấy mẫu tăng)
+  tau: 0.02
+  min_filter_px: 0
+
+motion:
+  sam_hand_prompt: hand
+  fb_alpha: 0.01
+  fb_beta: 0.5
+  ransac_thresh_m: 0.02
+  ransac_iters: 1000
+  sigma_flow_px: 1.0
+  chi2_thresh: 9.21               # 2 bậc tự do, 99%
+  use_tapip3d: true
+  n_tracks: 3000
+  tapip3d_query_stride: 8         # px, lưới query trên mask vật
+  group_thresh_m: 0.01
+  group_iters: 300
+  min_group: 30
+  same_screw: {ang_deg: 5.0, dist_m: 0.02, q_tol_rev_deg: 3.0, q_tol_pri_m: 0.01}
+  n_outer: 3
+  factor_graph:
+    sigma_flow_px: 1.0
+    sigma_depth_m: 0.01
+    sigma_track_m: 0.01
+    smooth_lambda: 10.0
+    huber: 1.0
+    use_flow: true
+    use_depth: true
+    use_track: true
+    use_smooth: true
+    optimize_cameras: true
+    n_flow_per_pair_label: 300
+    max_nfev: 100
+    relabel_px: 3.0
+    bic_cost: sq                  # sq = DESIGN B4; robust = cost Huber (đề xuất, chờ duyệt)
+    low_obs_axis_rad: 0.05
+    low_obs_pivot_m: 0.05

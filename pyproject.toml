@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "artrec"
+version = "0.0.1"
+description = "Articulated 3D reconstruction from RGB-D video (no training)"
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy", "pyyaml", "pillow"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["artrec*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

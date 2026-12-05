@@ -1,0 +1,9 @@
+# Repo bên ngoài đã dùng: <tên> <url> <commit hash> <ngày clone>
+# Clone shallow 2026-12-05 để đọc source (chưa chạy, chưa tải weights).
+Hunyuan3D-Omni https://github.com/Tencent-Hunyuan/Hunyuan3D-Omni.git 4d47c0cc2bd0c4281963a7314ab330a5af36bfa8 2026-12-05
+Hunyuan3D-2.1 https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1.git 82920d643c0dc2f7bfd7255f45f62d386edfe60c 2026-12-05
+Hunyuan3D-Part https://github.com/Tencent-Hunyuan/Hunyuan3D-Part.git e96be065375438962375b55326416291342958a7 2026-12-05
+sam3 https://github.com/facebookresearch/sam3.git 31cb7e624e4fe95301b1be1d4e809111593d2e45 2026-12-05
+WAFT https://github.com/princeton-vl/WAFT.git b152ff1cad1af8c185ee7b141997c48ff3334c87 2026-12-05
+TAPIP3D https://github.com/zbw001/TAPIP3D.git 4cb7e69a1687f67d56ec3e506768f51f2c581b46 2026-12-05
+video2articulation (local d:/optical/video2articulation) https://github.com/3dlg-hcvc/video2articulation 74903b413f3ef3b7f64df166aac4adcd3ac8ebe5 local

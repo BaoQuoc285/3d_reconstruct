@@ -1,0 +1,13 @@
+# repo bên ngoài clone để đọc source (commit ghi trong third_party.lock)
+third_party/
+# output, dữ liệu, cache
+outputs/
+data/
+out/
+*.tgz
+__pycache__/
+*.pyc
+.pytest_cache/
+# bí mật
+*.token
+.env
