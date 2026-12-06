@@ -19,7 +19,7 @@ Khi giải thích khái niệm: nói mục đích trước, rồi mới tới c�
 
 ## Dừng lại hỏi người dùng khi
 - Cần đăng nhập, chấp nhận license hoặc điều khoản dataset, hoặc thao tác tốn tiền ngoài plan.
-- Cần GPU A100 hoặc H100.
+- Cần GPU H100. (A100: người dùng đã chọn dùng từ 2026-12-06.)
 - Phải đổi thiết kế (đổi model, đổi metric, đổi tiêu chí đạt).
 
 ## Bí mật
@@ -27,7 +27,7 @@ Không in, không commit, không ghi vào log token Hugging Face hay credential 
 
 ## Chi phí Colab
 - Xong việc thì `colab stop -s paper`. Kiểm tra bằng `colab sessions`.
-- Mặc định `--gpu L4`. Chỉ truyền giá trị `--gpu` hợp lệ: giá trị lạ bị âm thầm chuyển thành A100.
+- Mặc định `--gpu A100` (người dùng chọn 2026-12-06; M0 đã chạy bằng L4). Chỉ truyền giá trị `--gpu` hợp lệ: giá trị lạ bị âm thầm chuyển thành A100.
 - Không chạy `repl`, `console`, `auth`, `drivemount` dạng tương tác.
 
 ## Code

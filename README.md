@@ -115,7 +115,7 @@ Khối xanh: model pretrained, chạy trong venv riêng trên Colab (`scripts/mo
 ## Việc bạn phải tự làm (Claude Code không làm thay)
 - [ ] Máy local Linux, macOS hoặc WSL. Đã chạy được M0 từ WSL (và cả Windows native, google-colab-cli 0.8.0).
 - [ ] Đăng nhập Google cho CLI (xem `docs/COLAB.md`).
-- [ ] Có gói Colab cho phép GPU L4 hoặc A100.
+- [ ] Có gói Colab cho phép GPU A100 (đã chạy M0 bằng L4).
 - [ ] Đăng nhập Hugging Face, chấp nhận điều khoản dataset `3dlg-hcvc/video2articulation` (CC BY-NC 4.0, phi thương mại).
 - [ ] Tải object tương ứng từ PartNet-Mobility (https://sapien.ucsd.edu/downloads) sau khi chấp nhận điều khoản. Cần cho mesh ground truth.
 - [ ] Đọc license của Hunyuan3D-Omni, Hunyuan3D-2.1, Hunyuan3D-Part trước khi tải weights.

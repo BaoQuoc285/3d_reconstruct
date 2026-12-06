@@ -14,7 +14,7 @@ colab sessions                        # kiểm tra đăng nhập
 
 ## Vòng làm việc
 ```bash
-colab new -s paper --gpu L4
+colab new -s paper --gpu A100
 colab status -s paper
 
 # colab exec -f chỉ gửi nội dung 1 file, nên phải upload cả package
@@ -55,4 +55,4 @@ uv venv /content/env_omni --python 3.10
 | Hunyuan3D-2.1 (shape) | khoảng 10 GB | README repo |
 | X-Part, SAM 3.1, WAFT, TAPIP3D | chưa kiểm tra | đo ở milestone tương ứng |
 
-Bắt đầu với L4. Nếu thiếu bộ nhớ, báo người dùng trước khi chuyển A100.
+Dùng A100 (người dùng chọn 2026-12-06). A100 tốn compute unit hơn L4: `colab usage` để xem số dư, nhớ `colab stop` khi xong.

@@ -1,7 +1,7 @@
 """Điều khiển Colab từ máy local bằng google-colab-cli (`colab`).
 
 Lệnh:
-  python scripts/colab/driver.py up                       # tạo session (mặc định 'paper', L4) nếu chưa có
+  python scripts/colab/driver.py up                       # tạo session (mặc định 'paper', A100) nếu chưa có
   python scripts/colab/driver.py push                     # đóng gói repo -> upload -> giải nén /content/code
   python scripts/colab/driver.py job scripts/colab/smoke.py [-- args...]
                                                           # chạy nền trên VM, poll log tới khi xong
@@ -86,8 +86,8 @@ def session_exists(session: str) -> bool:
 def up(session: str, gpu: str) -> None:
     if gpu not in VALID_GPU:
         sys.exit(f"--gpu {gpu} không hợp lệ (giá trị lạ bị chuyển thành A100). Hợp lệ: {sorted(VALID_GPU)}")
-    if gpu in {"A100", "H100"}:
-        sys.exit("A100/H100 cần người dùng đồng ý trước (CLAUDE.md). Dừng.")
+    if gpu == "H100":
+        sys.exit("H100 cần người dùng đồng ý trước (CLAUDE.md). A100 đã được người dùng chọn (2026-12-06).")
     if not session_exists(session):
         print(f"Tạo session '{session}' GPU {gpu} ...", flush=True)
         colab(["new", "-s", session, "--gpu", gpu], tries=5, timeout=900)
@@ -191,7 +191,7 @@ def main() -> int:
         sys.exit("Không tìm thấy lệnh 'colab'. Cài: uv tool install google-colab-cli")
     ap = argparse.ArgumentParser()
     ap.add_argument("-s", "--session", default="paper")
-    ap.add_argument("--gpu", default="L4")
+    ap.add_argument("--gpu", default="A100")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("up")
     sub.add_parser("push")
