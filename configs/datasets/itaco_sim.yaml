@@ -1,0 +1,3 @@
+# iTACO synthetic: video render từ SAPIEN, không có tay người -> không có mask tay.
+preprocess:
+  hand: none

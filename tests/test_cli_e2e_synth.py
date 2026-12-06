@@ -33,8 +33,9 @@ def _cfg(tmp_path, extra):
     import yaml
     from artrec.stage import load_config
     from artrec.cli import DEFAULT_CFG
+    sim = DEFAULT_CFG.parent / "datasets" / "itaco_sim.yaml"      # dataset khai báo mask tay (none)
     p = tmp_path / "cfg.yaml"
-    p.write_text(yaml.safe_dump(load_config([DEFAULT_CFG], extra)))
+    p.write_text(yaml.safe_dump(load_config([DEFAULT_CFG, sim], extra)))
     return str(p)
 
 
@@ -69,8 +70,8 @@ def test_oracle_recon_pipeline(tmp_path, scene):
 
 def test_motion_pipeline(tmp_path, scene):
     out = tmp_path / "out"
-    work = out / "motion_work"
-    make_motion_inputs(scene, work)
+    pre, work = out / "preprocess", out / "motion_work"
+    make_motion_inputs(scene, pre)
     cfg = _cfg(tmp_path, {"motion": {"ransac_thresh_m": 0.01, "ransac_iters": 300, "group_iters": 100, "min_group": 20,
                                      "n_outer": 2, "factor_graph": {"n_flow_per_pair_label": 150, "max_nfev": 30}}})
     base = ["--scene", str(scene), "--out", str(out), "--config", cfg]
@@ -79,7 +80,7 @@ def test_motion_pipeline(tmp_path, scene):
     from artrec.motion.estimate import load_inputs
     from artrec.stage import load_config as lc
     sc = Scene(scene)
-    obj, hand, flows = load_inputs(sc, work, lc([cfg])["motion"])
+    obj, hand, flows = load_inputs(sc, pre, lc([cfg])["motion"])
     write_tracks_npz(work / "tracks.npz", sc.depths(), flows, np.load(work / "camera_init.npy"), sc.K,
                      obj[0] & ~hand[0] & (sc.depth(0) > 0), 1500, 0)
     cli(["motion"] + base)

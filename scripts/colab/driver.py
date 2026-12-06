@@ -16,6 +16,7 @@ Không truyền token qua đây; token do người dùng tự đặt lên VM (do
 from __future__ import annotations
 
 import argparse
+import io
 import shutil
 import subprocess
 import sys
@@ -29,6 +30,7 @@ REMOTE_CODE = "/content/code"
 REMOTE_TGZ = "/content/code.tgz"
 VALID_GPU = {"T4", "L4", "G4", "H100", "A100"}
 PACK_EXCLUDE_DIRS = {".git", "data", "outputs", "__pycache__", ".pytest_cache", "scene", "scenes", "third_party"}
+TEXT_EXT = {".py", ".sh", ".yaml", ".yml", ".md", ".toml", ".lock", ".json", ".txt"}
 TRANSIENT = ("Connection was lost", "ConnectionError", "timed out", "503", "502", "Connection reset",
              "Service Unavailable", "Bad Gateway")
 
@@ -109,11 +111,25 @@ def pack(dst: Path) -> Path:
             return None
         return ti
 
+    def add(tf, path: Path):
+        arc = path.relative_to(ROOT).as_posix()
+        if any(part in PACK_EXCLUDE_DIRS for part in Path(arc).parts) or arc.endswith((".pyc", ".tgz")):
+            return
+        if path.is_dir():
+            tf.addfile(tf.gettarinfo(str(path), arcname=arc))
+            for c in sorted(path.iterdir()):
+                add(tf, c)
+        elif path.suffix in TEXT_EXT:
+            data = path.read_bytes().replace(b"\r\n", b"\n")   # VM Linux: CRLF lam hong script .sh
+            ti = tf.gettarinfo(str(path), arcname=arc)
+            ti.size = len(data)
+            tf.addfile(ti, io.BytesIO(data))
+        else:
+            tf.add(str(path), arcname=arc, recursive=False)
+
     with tarfile.open(dst, "w:gz") as tf:
         for item in sorted(ROOT.iterdir()):
-            if item.name in PACK_EXCLUDE_DIRS:
-                continue
-            tf.add(item, arcname=item.name, filter=filt)
+            add(tf, item)
     return dst
 
 

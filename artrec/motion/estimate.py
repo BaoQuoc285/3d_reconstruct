@@ -1,9 +1,12 @@
 """M7. Ước lượng chuyển động từ mask (SAM 3.1), flow (WAFT), track (TAPIP3D). Không đọc gt/.
 
 Mỗi bước đọc file do bước trước ghi; thiếu file thì báo lỗi, không có nhánh thay thế. Mọi tham số lấy từ config.
-Input trên đĩa (<work> = out/motion_work):
-  masks/obj/000000.png, masks/hand/000000.png   (SAM 3.1, bắt buộc cả hai)
+Tiền xử lý (<pre>, stage `preprocess` hoặc do dataset cung cấp), tách riêng khỏi các bước chính như iTACO:
+  preprocess.json                               ({"hand": "sam" | "provided" | "none"}: mask tay lấy từ đâu)
+  masks/obj/000000.png                          (mask vật, bắt buộc)
+  masks/hand/000000.png                         (bắt buộc nếu hand = sam | provided; hand = none: dataset không có tay)
   flow/000000.npz                               (WAFT: fw t->t+1, bw t+1->t)
+Bước chính (<work> = out/motion_work):
   camera_init.npy, moving_map.npz               (stage `camera`)
   tracks.npz                                    (stage `tracks`: TAPIP3D, coords (T,N,3) world, visibs, extrinsics)
 Output: out/camera.npy, out/labels/, out/joints.json, <work>/report.json.
@@ -16,7 +19,7 @@ import numpy as np
 
 from ..geometry.joints import Joint, REVOLUTE, PRISMATIC, STATIC
 from ..geometry.se3 import depth_normals, apply_T, project, sample_nearest
-from ..scene import Scene, MotionState, save_json, save_labels, load_mask, fid, BG, BASE, IGNORE
+from ..scene import Scene, MotionState, save_json, load_json, save_labels, load_mask, fid, BG, BASE, IGNORE
 from .camera import estimate_cameras, residual_flow, moving_map
 from .factor_graph import FGConfig, Observations, optimize, select_joint_types, relabel
 from .flow import fb_check, load_flow
@@ -30,24 +33,49 @@ def _need(path: Path, hint: str) -> Path:
     return path
 
 
-def load_inputs(scene: Scene, work: Path, cfg: dict):
+HAND_MODES = ("sam", "provided", "none")
+
+
+def hand_mode(pre: Path) -> str:
+    """Nguồn mask tay do bước tiền xử lý ghi lại; không suy ra từ việc file có hay không."""
+    mode = load_json(_need(pre / "preprocess.json", "chạy stage preprocess (hoặc ghi preprocess.json)"))["hand"]
+    if mode not in HAND_MODES:
+        raise ValueError(f"preprocess.json: hand = {mode!r}, cần một trong {HAND_MODES}")
+    return mode
+
+
+def load_inputs(scene: Scene, pre: Path, cfg: dict):
     T = scene.n_frames
-    obj = np.stack([load_mask(_need(work / "masks" / "obj" / f"{fid(t)}.png", "chạy stage masks") ) for t in range(T)])
-    hand = np.stack([load_mask(_need(work / "masks" / "hand" / f"{fid(t)}.png", "chạy stage masks")) for t in range(T)])
+    obj = np.stack([load_mask(_need(pre / "masks" / "obj" / f"{fid(t)}.png", "chạy stage masks")) for t in range(T)])
+    if hand_mode(pre) == "none":   # dataset được khai báo là không có tay (vd. iTACO sim): mask tay rỗng
+        hand = np.zeros_like(obj)
+    else:
+        hand = np.stack([load_mask(_need(pre / "masks" / "hand" / f"{fid(t)}.png", "chạy stage masks hoặc import-hand-masks"))
+                         for t in range(T)])
     flows = []
     for t in range(T - 1):
-        _need(work / "flow" / f"{fid(t)}.npz", "chạy stage flow")
-        fw, bw, _ = load_flow(work / "flow", t)
+        _need(pre / "flow" / f"{fid(t)}.npz", "chạy stage flow")
+        fw, bw, _ = load_flow(pre / "flow", t)
         flows.append((fw, fb_check(fw, bw, cfg["fb_alpha"], cfg["fb_beta"])))
     return obj, hand, flows
 
 
-def init_camera_and_residual(scene_root, work, cfg: dict, seed: int) -> dict:
+def load_backward_flows(scene: Scene, pre: Path, cfg: dict):
+    """flow ngược t+1 -> t và mask hợp lệ (forward-backward check với flow tiến) cho từng cặp."""
+    out = []
+    for t in range(scene.n_frames - 1):
+        fw, bw, _ = load_flow(pre / "flow", t)
+        out.append((bw, fb_check(bw, fw, cfg["fb_alpha"], cfg["fb_beta"])))
+    return out
+
+
+def init_camera_and_residual(scene_root, pre, work, cfg: dict, seed: int) -> dict:
     """M7.2 camera init (RANSAC SE3 trên nền) và M7.3 residual flow. Ghi camera_init.npy, moving_map.npz."""
     scene = Scene(scene_root)
-    work = Path(work)
+    pre, work = Path(pre), Path(work)
+    work.mkdir(parents=True, exist_ok=True)
     depths = scene.depths()
-    obj, hand, flows = load_inputs(scene, work, cfg)
+    obj, hand, flows = load_inputs(scene, pre, cfg)
     static = ~obj & ~hand & (depths > 0)
     cams, cstats = estimate_cameras(depths, flows, static, scene.K, thresh=cfg["ransac_thresh_m"],
                                     iters=cfg["ransac_iters"], seed=seed)
@@ -63,14 +91,14 @@ def init_camera_and_residual(scene_root, work, cfg: dict, seed: int) -> dict:
     return {"camera_pairs": cstats, "moving_pixels_per_frame": mov.sum((1, 2)).tolist()}
 
 
-def estimate_motion(scene_root, out, work, cfg: dict, seed: int) -> dict:
+def estimate_motion(scene_root, out, pre, work, cfg: dict, seed: int) -> dict:
     scene = Scene(scene_root)
-    out, work = Path(out), Path(work)
+    out, pre, work = Path(out), Path(pre), Path(work)
     T = scene.n_frames
     depths = scene.depths()
-    obj, hand, flows = load_inputs(scene, work, cfg)
+    obj, hand, flows = load_inputs(scene, pre, cfg)
     obj_only = obj & ~hand
-    report = {}
+    report = {"hand_mask_source": hand_mode(pre)}
 
     cams = np.load(_need(work / "camera_init.npy", "chạy stage camera"))
     _need(work / "moving_map.npz", "chạy stage camera")
@@ -135,7 +163,7 @@ def estimate_motion(scene_root, out, work, cfg: dict, seed: int) -> dict:
     labels0[hand] = IGNORE
     normals = np.stack([depth_normals(d, scene.K) for d in depths])
     Xcam = np.einsum("tij,tnj->tni", cams[:, :3, :3], X) + cams[:, None, :3, 3]
-    obs = Observations(scene.K, depths, normals, flows, Xcam, vis, track_label)
+    obs = Observations(scene.K, depths, normals, flows, load_backward_flows(scene, pre, cfg), Xcam, vis, track_label)
     fgc = FGConfig(**cfg["factor_graph"], seed=seed)
     cur = {k: (v[v["_best_init"]]) for k, v in inits.items()}
     labels0 = relabel(obs, cams, cur, labels0, fgc.relabel_px, fgc.relabel_margin_px)

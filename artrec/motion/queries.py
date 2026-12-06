@@ -14,7 +14,7 @@ import numpy as np
 from scipy.ndimage import binary_dilation
 
 from ..geometry.se3 import backproject, apply_T, inv_T
-from ..scene import Scene, fid
+from ..scene import Scene
 from .flow import load_flow, fb_check
 
 
@@ -36,7 +36,7 @@ def warp_mask(mask: np.ndarray, flow: np.ndarray) -> np.ndarray:
     return binary_dilation(out, iterations=1)
 
 
-def select_queries(scene: Scene, work: Path, cams: np.ndarray, obj_only: np.ndarray, moving: np.ndarray,
+def select_queries(scene: Scene, pre: Path, cams: np.ndarray, obj_only: np.ndarray, moving: np.ndarray,
                    stride: int, max_queries: int, fb_alpha: float, fb_beta: float, seed: int) -> tuple[np.ndarray, dict]:
     T = scene.n_frames
     depths = scene.depths()
@@ -46,7 +46,7 @@ def select_queries(scene: Scene, work: Path, cams: np.ndarray, obj_only: np.ndar
     sel.append((0, m0))
     info["frame0"] = int(m0.sum())
     for t in range(1, T):
-        fw, bw, _ = load_flow(work / "flow", t - 1)         # pair (t-1, t): fw t-1 -> t, bw t -> t-1
+        fw, bw, _ = load_flow(pre / "flow", t - 1)         # pair (t-1, t): fw t-1 -> t, bw t -> t-1
         bw_valid = fb_check(bw, fw, fb_alpha, fb_beta)        # pixel frame t có tương ứng hợp lệ về t-1
         valid_obj = obj_only[t] & (depths[t] > 0)
         revealed = _grid(valid_obj & ~bw_valid, stride)

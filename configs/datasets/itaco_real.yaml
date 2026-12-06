@@ -1,0 +1,5 @@
+# iTACO real: có tay người thao tác. Mặc định tự tách bằng SAM 3.1.
+# Nếu dùng mask tay có sẵn của iTACO (exp_results/preprocessing/<scene>/hand_mask/*.npy):
+#   đặt hand: provided rồi chạy stage import-hand-masks --hand_src <thư mục hand_mask>.
+preprocess:
+  hand: sam

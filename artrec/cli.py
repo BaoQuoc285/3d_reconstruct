@@ -37,7 +37,7 @@ def st_adapt_itaco_sim(a, cfg):
 def st_adapt_itaco_real(a, cfg):
     from .adapters import itaco_real
 
-    print(itaco_real.convert(a.video, a.preprocess, a.out, prompt=a.prompt))
+    print(itaco_real.convert(a.video, a.source_preprocess, a.out, prompt=a.prompt))
     write_run_meta(a.out, "adapt-itaco-real", {"video": a.video}, 0)
 
 
@@ -240,6 +240,9 @@ def st_split(a, cfg):
     save_json(od / "split.json", info)
     write_run_meta(od, "split", sp | {"method": a.method}, a.seed)
     print(json.dumps(info, default=str)[:3000])
+    expected = sorted(int(k) for k in np.unique(L))
+    if info["labels"] != expected:   # PLAN M5: đủ số part; thiếu thì dừng, không bỏ part
+        sys.exit(f"tách part thiếu nhãn {sorted(set(expected) - set(info['labels']))} (cần {expected}); xem {od / 'split.json'}")
 
 
 def st_merge(a, cfg):
@@ -313,31 +316,82 @@ def st_evaluate(a, cfg):
     print(json.dumps(r, indent=1, default=str)[:3000])
 
 
-# ---------------- M7: chuyển động ----------------
+# ---------------- Tiền xử lý (tách riêng khỏi các bước chính, như iTACO) ----------------
 
 def _work(out):
     return Path(out) / "motion_work"
 
 
+def _pre(a) -> Path:
+    """Thư mục tiền xử lý: --preprocess nếu có (dùng chung giữa các lần chạy / do dataset cung cấp), không thì <out>/preprocess."""
+    return Path(a.preprocess) if a.preprocess else Path(a.out) / "preprocess"
+
+
+def _pre_cfg(cfg) -> dict:
+    if "preprocess" not in cfg or "hand" not in cfg["preprocess"]:
+        sys.exit("thiếu preprocess.hand trong config: mỗi dataset phải khai báo mask tay (sam | provided | none), "
+                 "ghép thêm configs/datasets/<dataset>.yaml")
+    return cfg["preprocess"]
+
+
 def st_masks(a, cfg):
-    sc = Scene(a.scene)
-    w = _work(a.out)
-    texts = {"obj": a.prompt or sc.prompt, "hand": cfg["motion"]["sam_hand_prompt"]}
-    models.run_sam3(cfg, Path(a.scene) / "rgb", w / "masks", texts=texts)
-    write_run_meta(w / "masks", "masks", texts, 0)
+    """Mask vật (SAM 3.1, prompt lấy từ meta.json của scene hoặc --prompt) và, nếu preprocess.hand = sam, mask tay."""
+    sc, pre, pc = Scene(a.scene), _pre(a), _pre_cfg(cfg)
+    texts = {"obj": a.prompt or sc.prompt}
+    if pc["hand"] == "sam":
+        texts["hand"] = pc["hand_prompt"]
+    elif pc["hand"] == "provided":
+        print("hand = provided: không chạy SAM cho tay; dùng stage import-hand-masks để nạp mask có sẵn")
+    models.run_sam3(cfg, Path(a.scene) / "rgb", pre / "masks", texts=texts)
+    save_json(pre / "preprocess.json", {"hand": pc["hand"], "masks": texts})
+    write_run_meta(pre / "masks", "masks", {"texts": texts, "hand": pc["hand"]}, 0)
+
+
+def st_import_hand_masks(a, cfg):
+    """Nạp mask tay do dataset cung cấp (.npy bool hoặc .png) vào <pre>/masks/hand, theo source_frame_index của scene."""
+    from PIL import Image
+    from .scene import save_mask
+
+    sc, pre, pc = Scene(a.scene), _pre(a), _pre_cfg(cfg)
+    if pc["hand"] != "provided":
+        sys.exit(f"preprocess.hand = {pc['hand']}, import-hand-masks chỉ dùng khi hand = provided")
+    idx = sc.meta["source_frame_index"]
+    src = Path(a.hand_src)
+    for t, i in enumerate(idx):
+        npy, png = src / f"{i:06d}.npy", src / f"{i:06d}.png"
+        if npy.exists():
+            m = np.load(npy).astype(bool)
+        elif png.exists():
+            m = np.array(Image.open(png)) > 127
+        else:
+            sys.exit(f"thiếu mask tay cho frame {i} ({npy} hoặc {png})")
+        if m.shape != (sc.H, sc.W):
+            sys.exit(f"mask tay frame {i} có shape {m.shape}, cần {(sc.H, sc.W)}")
+        save_mask(pre / "masks" / "hand" / f"{fid(t)}.png", m)
+    pj = pre / "preprocess.json"
+    cur = load_json(pj) if pj.exists() else {}
+    save_json(pj, {**cur, "hand": "provided", "hand_src": str(src)})
 
 
 def st_flow(a, cfg):
-    w = _work(a.out)
-    models.run_waft(cfg, Path(a.scene) / "rgb", w / "flow")
-    write_run_meta(w / "flow", "flow", cfg["models"]["waft"], 0)
+    pre = _pre(a)
+    models.run_waft(cfg, Path(a.scene) / "rgb", pre / "flow")
+    write_run_meta(pre / "flow", "flow", cfg["models"]["waft"], 0)
 
+
+def st_preprocess(a, cfg):
+    """masks + flow. Chạy một lần cho mỗi video; các bước chính dùng lại qua --preprocess."""
+    st_masks(a, cfg)
+    st_flow(a, cfg)
+
+
+# ---------------- M7: các bước chính ----------------
 
 def st_camera(a, cfg):
     from .motion.estimate import init_camera_and_residual
 
     w = _work(a.out)
-    r = init_camera_and_residual(a.scene, w, cfg["motion"], cfg["seed"])
+    r = init_camera_and_residual(a.scene, _pre(a), w, cfg["motion"], cfg["seed"])
     write_run_meta(w, "camera", cfg["motion"], cfg["seed"])
     print(json.dumps({"moving_pixels_per_frame": r["moving_pixels_per_frame"]}))
 
@@ -347,11 +401,11 @@ def st_tracks(a, cfg):
     from .motion.estimate import load_inputs
     from .motion.queries import select_queries
 
-    sc, w, mc = Scene(a.scene), _work(a.out), cfg["motion"]
+    sc, pre, w, mc = Scene(a.scene), _pre(a), _work(a.out), cfg["motion"]
     C = np.load(w / "camera_init.npy")
-    obj, hand, _ = load_inputs(sc, w, mc)
+    obj, hand, _ = load_inputs(sc, pre, mc)
     moving = np.load(w / "moving_map.npz")["a"]
-    q, info = select_queries(sc, w, C, obj & ~hand, moving, mc["query_stride"], mc["query_max"], mc["fb_alpha"],
+    q, info = select_queries(sc, pre, C, obj & ~hand, moving, mc["query_stride"], mc["query_max"], mc["fb_alpha"],
                              mc["fb_beta"], cfg["seed"])
     print("queries:", info)
     T = sc.n_frames
@@ -366,10 +420,10 @@ def st_tracks(a, cfg):
 def st_motion(a, cfg):
     from .motion.estimate import estimate_motion
 
-    r = estimate_motion(a.scene, a.out, _work(a.out), cfg["motion"], seed=cfg["seed"])
+    r = estimate_motion(a.scene, a.out, _pre(a), _work(a.out), cfg["motion"], seed=cfg["seed"])
     save_json(Path(a.out) / "motion_source.json", {"source": "estimated (M7)"})
     write_run_meta(_work(a.out), "motion", cfg["motion"], cfg["seed"])
-    print(json.dumps({k: r[k] for k in ("groups", "bic") if k in r}, default=str)[:3000])
+    print(json.dumps({k: r[k] for k in ("hand_mask_source", "groups", "bic") if k in r}, default=str)[:3000])
 
 
 def st_eval_motion(a, cfg):
@@ -386,7 +440,7 @@ STAGES = {
     "check-reproj": st_check_reproj, "check-gt-mesh": st_check_gt_mesh, "check-fusion": st_check_fusion, "oracle": st_oracle,
     "fuse": st_fuse, "gen": st_gen, "align": st_align, "eval-recon": st_eval_recon, "split": st_split,
     "merge": st_merge, "evaluate": st_evaluate,
-    "masks": st_masks, "flow": st_flow, "camera": st_camera, "tracks": st_tracks, "motion": st_motion,
+    "masks": st_masks, "flow": st_flow, "preprocess": st_preprocess, "import-hand-masks": st_import_hand_masks, "camera": st_camera, "tracks": st_tracks, "motion": st_motion,
     "eval-motion": st_eval_motion,
 }
 
@@ -398,10 +452,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--scene")
     ap.add_argument("--out")
     ap.add_argument("--oracle", action="store_true")
+    ap.add_argument("--preprocess", help="thư mục tiền xử lý (mặc định <out>/preprocess)")
+    ap.add_argument("--hand_src", help="thư mục mask tay có sẵn của dataset (import-hand-masks)")
     # adapter
     ap.add_argument("--view"); ap.add_argument("--meta_json"); ap.add_argument("--partnet")
     ap.add_argument("--frames", default="sample"); ap.add_argument("--max_frames", type=int)
-    ap.add_argument("--video"); ap.add_argument("--preprocess"); ap.add_argument("--src")
+    ap.add_argument("--video"); ap.add_argument("--source_preprocess", help="exp_results/preprocessing/<scene> của dataset iTACO real"); ap.add_argument("--src")
     ap.add_argument("--joint_csv", default="book_joint_states.csv"); ap.add_argument("--t0", type=float, default=0.0)
     ap.add_argument("--t1", type=float); ap.add_argument("--n", type=int, default=30); ap.add_argument("--prompt")
     ap.add_argument("--n_pairs", type=int, default=12)

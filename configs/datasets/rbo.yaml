@@ -1,0 +1,4 @@
+# RBO: robot thao tác vật. CẦN XÁC MINH: prompt "hand" có bắt được tay robot không (chưa chạy). Đổi hand_prompt nếu không.
+preprocess:
+  hand: sam
+  hand_prompt: hand

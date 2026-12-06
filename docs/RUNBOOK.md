@@ -55,13 +55,19 @@ python -m artrec.cli split --setup B --seed 1234 --align_method icp_vis --method
 ## M7
 ```bash
 $D job scripts/colab/setup_models.sh -- sam3 waft tapip3d
-python -m artrec.cli masks ... ; flow ... ; camera ... ; tracks ... ; motion ... ; eval-motion ...
+# Mỗi dataset khai báo mask tay bằng config riêng (preprocess.hand = sam | provided | none), không có mặc định:
+CFG="--config configs/default.yaml --config configs/colab.yaml --config configs/datasets/itaco_sim.yaml"
+# Tiền xử lý, tách riêng, chạy một lần cho mỗi video (ra <out>/preprocess/ hoặc thư mục --preprocess):
+python -m artrec.cli preprocess --scene S --out O $CFG          # = masks (SAM 3.1) + flow (WAFT)
+# dataset có mask tay riêng: hand = provided, rồi: import-hand-masks --hand_src <thư mục> ...
+# Các bước chính (đọc preprocess, có thể chạy lại không cần chạy lại preprocess):
+python -m artrec.cli camera --scene S --out O $CFG ; tracks ... ; motion ... ; eval-motion ...
 # ablation: --config với motion.factor_graph.use_flow/use_depth/use_track/use_smooth = false, out khác nhau
 # M7.6: fuse, gen B, align, split, merge, evaluate trên out đã có kết quả motion
 ```
 
 ## M8
 `python run.py --scene <scene> --out <out> --config configs/default.yaml --config configs/colab.yaml`
-Adapter real: `adapt-itaco-real --video --preprocess`, `adapt-rbo --src <book01_o> --t1 6.2 --n 20`.
+Adapter real: `adapt-itaco-real --video --source_preprocess`, `adapt-rbo --src <book01_o> --t1 6.2 --n 20`.
 
 Xong việc: `$D stop` rồi `colab sessions`.

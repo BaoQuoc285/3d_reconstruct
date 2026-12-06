@@ -128,7 +128,9 @@ out/       camera.npy  labels/  joints.json  motion_source.json (oracle | estima
            align/<A|B|C>/seed_<s>/<cách căn>/ mesh.ply T.npy align.json      align/<A|B|C>/metrics.json
            parts/<nearest|xpart>/<nhãn>.ply split.json
            mesh/<nhãn>.ply (trạng thái t_ref, hệ world)  mesh/merge.json  mesh/metrics.json
-           model.urdf  urdf_meshes/   motion_work/ (masks, flow, camera_init, tracks, report.json)
+           model.urdf  urdf_meshes/
+           preprocess/  preprocess.json ({"hand": sam|provided|none}), masks/obj, masks/hand, flow/   (tách riêng, dùng lại qua --preprocess)
+           motion_work/ (camera_init, moving_map, tracks, queries.json, report.json)
 ```
 - Nhãn part (png uint8): 0 nền, 1 base, 2..254 part chuyển động, 255 bỏ qua (tay, không rõ).
 - `joints.json`: `q` theo frame, chỉ hiệu số `q_t - q_s` có nghĩa (offset tùy nguồn).
@@ -151,3 +153,6 @@ out/       camera.npy  labels/  joints.json  motion_source.json (oracle | estima
 6. BIC mặc định đúng B4 (`sum r^2`). Thêm `bic_cost: robust` (cost Huber) vì outlier của track làm `sum r^2` lớn gấp nhiều lần `k ln N`.
 7. Va chạm (M6): mặc định bỏ vertex base sinh nằm trong part động ở q_t quan sát (vd. base sinh lấp hộc ngăn kéo).
 8. Gán part X-Part về box bằng IoU AABB (tỉ lệ vertex trong box hòa khi part nhỏ nằm trong box base).
+9. Tiền xử lý tách riêng khỏi các bước chính (như iTACO). Mask tay khai báo theo dataset (`preprocess.hand`: sam | provided | none), không có mặc định; `none` chỉ khi dataset không có tay. Thiếu file khi mode là sam/provided thì lỗi.
+10. Pipeline không có nhánh thay thế: thiếu mask/flow/track thì dừng; tham số chỉ lấy từ `configs/`.
+11. Sửa khi rà lại: frame cuối được gán nhãn bằng flow ngược; nhãn trả về ứng với tham số cuối; tách part thiếu nhãn thì dừng.

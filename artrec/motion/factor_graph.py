@@ -68,7 +68,8 @@ class Observations:
     K: np.ndarray
     depths: np.ndarray                     # (T,H,W)
     normals: np.ndarray                    # (T,H,W,3) hệ camera
-    flows: list                            # T-1 phần tử (fw (H,W,2), valid (H,W))
+    flows: list                            # T-1 phần tử (fw (H,W,2), valid (H,W)): t -> t+1
+    flows_bw: list                         # T-1 phần tử (bw (H,W,2), valid (H,W)): t+1 -> t (gán nhãn frame cuối)
     tracks_cam: np.ndarray | None = None   # (T,N,3) hệ camera
     tracks_vis: np.ndarray | None = None   # (T,N)
     tracks_label: np.ndarray | None = None # (N,)
@@ -270,34 +271,41 @@ class Problem:
 
 def relabel(obs: Observations, cams: np.ndarray, joints: dict[int, Joint], labels: np.ndarray, thresh_px: float,
             margin_px: float) -> np.ndarray:
-    """Gán lại nhãn pixel vật (1..254) theo part có residual flow nhỏ nhất. Frame cuối giữ nguyên."""
+    """Gán lại nhãn pixel vật (1..254) theo part có residual flow nhỏ nhất.
+
+    Frame 0..T-2 dùng flow tiến t -> t+1; frame T-1 dùng flow ngược T-1 -> T-2 (không có flow tiến).
+    Pixel mà các giả thuyết không phân biệt được (chênh < margin_px) giữ nhãn cũ.
+    """
     K = obs.K
     new = labels.copy()
     T = len(cams)
     hyps = [BASE] + sorted(joints)
-    for t in range(T - 1):
-        fw, valid = obs.flows[t]
-        obj = (labels[t] >= BASE) & (labels[t] < IGNORE) & valid & (obs.depths[t] > 0)
+
+    def assign(t_src: int, t_dst: int, flow: np.ndarray, valid: np.ndarray) -> None:
+        obj = (labels[t_src] >= BASE) & (labels[t_src] < IGNORE) & valid & (obs.depths[t_src] > 0)
         v, u = np.nonzero(obj)
         if len(u) == 0:
-            continue
+            return
         uv = np.stack([u, v], -1).astype(float)
-        X0 = backproject_pixels(uv, obs.depths[t][v, u], K)
-        tgt = uv + fw[v, u]
+        X0 = backproject_pixels(uv, obs.depths[t_src][v, u], K)
+        tgt = uv + flow[v, u]
         errs = []
         for k in hyps:
             j = joints.get(k)
-            A = np.eye(4) if (j is None or j.type == STATIC) else joint_transform(j.type, j.axis, j.pivot, j.q[t + 1] - j.q[t])
-            M = cams[t + 1] @ A @ inv_T(cams[t])
+            A = np.eye(4) if (j is None or j.type == STATIC) else joint_transform(j.type, j.axis, j.pivot, j.q[t_dst] - j.q[t_src])
+            M = cams[t_dst] @ A @ inv_T(cams[t_src])
             p, _ = project(apply_T(M, X0), K)
             errs.append(np.linalg.norm(p - tgt, axis=1))
         E = np.stack(errs)
         best = np.argmin(E, 0)
         ok = E[best, np.arange(len(u))] < thresh_px
-        # chỉ đổi nhãn khi hai giả thuyết phân biệt được (chuyển động khác nhau đủ lớn)
         second = np.sort(E, 0)[1] if len(hyps) > 1 else np.full(len(u), np.inf)
         ok &= second - E[best, np.arange(len(u))] > margin_px
-        new[t][v[ok], u[ok]] = np.array(hyps)[best[ok]]
+        new[t_src][v[ok], u[ok]] = np.array(hyps)[best[ok]]
+
+    for t in range(T - 1):
+        assign(t, t + 1, *obs.flows[t])
+    assign(T - 1, T - 2, *obs.flows_bw[T - 2])
     return new
 
 
@@ -343,6 +351,8 @@ def optimize(obs: Observations, cams0: np.ndarray, joints0: dict[int, Joint], la
         info["outer"].append({k: float(np.sqrt(np.mean(v ** 2))) if len(v) else None for k, v in rs.items()})
         if it < n_outer - 1:
             labels = relabel(obs, cams, joints, labels, cfg.relabel_px, cfg.relabel_margin_px)
+    # nhãn trả về phải ứng với tham số cuối (vòng cuối của vòng lặp dùng nhãn tính từ tham số vòng trước)
+    labels = relabel(obs, cams, joints, labels, cfg.relabel_px, cfg.relabel_margin_px)
     info["covariance"] = {k: joint_covariance(prob, res, k) for k in joints}
     for k, c in info["covariance"].items():
         joints[k].extra["covariance"] = c

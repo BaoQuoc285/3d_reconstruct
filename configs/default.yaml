@@ -3,6 +3,11 @@
 seed: 1234
 seeds: [1234, 1235, 1236]        # M3: cùng 3 seed cho mọi cấu hình
 
+# Tiền xử lý (tách riêng khỏi các bước chính). `preprocess.hand` KHÔNG có mặc định: mỗi dataset khai báo trong
+# configs/datasets/<dataset>.yaml là sam | provided | none.
+preprocess:
+  hand_prompt: hand               # prompt SAM 3.1 khi hand = sam
+
 pipeline:                         # run.py (E2E, không đọc gt/)
   gen_setup: B                    # B = Omni + điểm đo (partial)
   align_method: icp_vis
@@ -59,7 +64,6 @@ eval:
   min_filter_px: 0
 
 motion:
-  sam_hand_prompt: hand
   fb_alpha: 0.01
   fb_beta: 0.5
   ransac_thresh_m: 0.02
