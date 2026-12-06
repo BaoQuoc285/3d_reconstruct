@@ -100,7 +100,7 @@ Khối xanh: model pretrained, chạy trong venv riêng trên Colab (`scripts/mo
 4. **Lệch so với DESIGN:** 8 điểm, liệt kê ở cuối `docs/DESIGN.md`.
 5. **Không có nhánh thay thế:** thiếu mask, flow, track thì stage báo lỗi; tham số lấy từ `configs/default.yaml`, thiếu key thì lỗi. Track nối từ flow chỉ còn trong `artrec/synth.py` để test.
 6. **Ngưỡng test:** vài ngưỡng trong `tests/` đã nới sau khi xem kết quả giả lập, có ghi lý do. Đó là ngưỡng của test, không phải tiêu chí "Đạt khi" của `PLAN.md`; tiêu chí PLAN không đổi.
-7. **Mức kiểm chứng:** phần hình học mới đúng trên scene giả lập (52 test pass). 6 wrapper model, adapter iTACO real và RBO chưa chạy lần nào.
+7. **Mức kiểm chứng:** phần hình học mới đúng trên scene giả lập (55 test pass). 6 wrapper model, adapter iTACO real và RBO chưa chạy lần nào.
 
 ## Tài liệu
 | File | Nội dung |
