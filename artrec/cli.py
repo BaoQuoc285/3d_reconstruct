@@ -64,6 +64,14 @@ def st_check_gt_mesh(a, cfg):
     print(json.dumps({k: v for k, v in r.items() if k != "frames"}, indent=1))
 
 
+def st_check_fusion(a, cfg):
+    from .eval.gt_check import fusion_consistency
+
+    r = fusion_consistency(a.scene, t_ref=int(a.t_ref or 0))
+    save_json(Path(a.scene) / "gt" / "check_fusion.json", r)
+    print(json.dumps(r, indent=1))
+
+
 def st_oracle(a, cfg):
     """Chép camera, khớp, nhãn GT vào out/ (M0-M6 dùng GT). Ghi rõ nguồn."""
     gt = GroundTruth(Path(a.scene) / "gt", allow=True)
@@ -391,7 +399,7 @@ def st_eval_motion(a, cfg):
 
 STAGES = {
     "adapt-itaco-sim": st_adapt_itaco_sim, "adapt-itaco-real": st_adapt_itaco_real, "adapt-rbo": st_adapt_rbo,
-    "check-reproj": st_check_reproj, "check-gt-mesh": st_check_gt_mesh, "oracle": st_oracle,
+    "check-reproj": st_check_reproj, "check-gt-mesh": st_check_gt_mesh, "check-fusion": st_check_fusion, "oracle": st_oracle,
     "fuse": st_fuse, "gen": st_gen, "align": st_align, "eval-recon": st_eval_recon, "split": st_split,
     "merge": st_merge, "evaluate": st_evaluate,
     "masks": st_masks, "flow": st_flow, "camera": st_camera, "tracks": st_tracks, "motion": st_motion,
