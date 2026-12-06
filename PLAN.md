@@ -32,6 +32,7 @@ run.py   third_party.lock
 - [ ] Unit test công thức khớp và free space bằng khối hộp giả lập.
 
 **Đạt khi:** mesh ground truth tại `q_t` khớp điểm depth của vật, trung vị khoảng cách < 1 cm.
+**Ghi chú 2026-12-06:** người dùng bỏ mesh GT (không tải PartNet-Mobility); tiêu chí này không đo. Xem `reports/M2.md`.
 
 ## M3. T0: Hunyuan3D-2.1 so với Omni
 - [ ] Cài mỗi model trong môi trường riêng (xem `docs/COLAB.md` về Python 3.10).
