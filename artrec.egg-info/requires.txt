@@ -1,0 +1,7 @@
+numpy
+scipy
+pyyaml
+pillow
+
+[dev]
+pytest

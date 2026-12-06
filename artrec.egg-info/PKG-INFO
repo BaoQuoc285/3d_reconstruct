@@ -1,0 +1,11 @@
+Metadata-Version: 2.4
+Name: artrec
+Version: 0.0.1
+Summary: Articulated 3D reconstruction from RGB-D video (no training)
+Requires-Python: >=3.10
+Requires-Dist: numpy
+Requires-Dist: scipy
+Requires-Dist: pyyaml
+Requires-Dist: pillow
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"

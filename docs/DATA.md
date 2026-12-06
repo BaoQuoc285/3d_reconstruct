@@ -9,7 +9,7 @@ Thông tin dưới đây đọc từ trang web và source qua bản tóm tắt t
 | File trong `view_0/` | Nội dung |
 | --- | --- |
 | `rgb/*.jpg` | 640 x 480 |
-| `depth/*.npz` | key `a`; đơn vị CẦN XÁC MINH |
+| `depth/*.npz` | key `a`, `uint16`, milimét (đã xác minh, `reports/M1.md`) |
 | `segment/` | mask theo actor |
 | `intrinsics.npy` | K 3 x 3 |
 | `camera_pose.npy` | T x 7: xyz + quaternion (w, x, y, z) |
@@ -23,7 +23,9 @@ Thông tin dưới đây đọc từ trang web và source qua bản tóm tắt t
 
 - Mesh ground truth: `partnet-mobility-v0/<obj_id>/mobility.urdf`, tải riêng từ SAPIEN.
 - `data.py` đổi camera sang hệ "object label" (`precompute_camera2label`). Đọc kỹ và dùng lại cùng phép đổi.
-- Bản tóm tắt cho thấy pose loader trong `data.py` tham chiếu `self.view_dir` chưa được gán. CẦN XÁC MINH.
+- `data.py` tham chiếu `self.view_dir` chưa được gán: đã xác minh là bug thật (adapter không dùng data.py).
+- Đã xác minh trên 2 sample (`reports/M1.md`): `segment` là `uint8` (không có `-1`), nhãn `1` là nền; `actor_pose` đủ số frame; `qpos.npy` là `(T, số khớp)`; trục meta json cùng hệ label với camera sau adapter.
+- Cấu trúc trong tar: `sim_data/partnet_mobility/<Cat>/<id>/joint_<j>_bg/view_<n>/`, có `joint_id_list.txt`, `meta.json`. File split: `partnet_mobility_data_split.yaml` (key `test`, `train`, `validation`).
 
 ### Lấy 1–2 sample
 `origin_data` gồm 5 phần nén, tổng khoảng 47.6 GB (4 x 10.7 + 4.76). Không tải riêng từng sample được.

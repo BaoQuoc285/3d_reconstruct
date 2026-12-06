@@ -48,15 +48,16 @@ def do_list():
     json.dump({"metas": metas, "prismatic_candidates": cands}, open(f"{DATA}/list.json", "w"), indent=1)
 
 
-def do_extract(patterns):
+def do_extract(patterns, excludes):
     os.makedirs(DATA, exist_ok=True)
     tok = token()
     parts = " ".join(f'"{BASE}/origin_data.tar.gz.part0000{i}"' for i in range(5))
     pats = " ".join(f"'{p}'" for p in patterns)
+    excl = " ".join(f"--exclude='{e}'" for e in excludes)   # đặt trước pattern (GNU tar)
     # token qua biến môi trường của subprocess, không xuất hiện trong lệnh in ra
-    cmd = (f'for u in {parts}; do curl -sfL -H "Authorization: Bearer $HF_TOKEN" "$u" || exit 1; done '
-           f"| tar -xz -C {DATA} --wildcards {pats}")
-    print("$ (stream 5 phần) | tar -xz --wildcards", pats, flush=True)
+    cmd = (f'set -o pipefail; for u in {parts}; do curl -sfL -H "Authorization: Bearer $HF_TOKEN" "$u" || exit 1; done '
+           f"| tar -xz -C {DATA} --wildcards {excl} {pats}")
+    print("$ (stream 5 phần) | tar -xz --wildcards", excl, pats, flush=True)
     subprocess.run(["bash", "-c", cmd], check=True, env=dict(os.environ, HF_TOKEN=tok))
     subprocess.run(["bash", "-c", f"cd {DATA} && find . -maxdepth 6 -type d | head -50"], check=True)
     subprocess.run(["tar", "czf", "/content/data/itaco_sim_samples.tgz", "-C", DATA, "."], check=True)
@@ -67,8 +68,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--extract", nargs="*")
+    ap.add_argument("--exclude", nargs="*", default=[])
     a = ap.parse_args()
     if a.list:
         do_list()
     if a.extract:
-        do_extract(a.extract)
+        do_extract(a.extract, a.exclude)
