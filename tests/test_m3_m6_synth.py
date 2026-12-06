@@ -106,9 +106,9 @@ def test_free_space_filter_removes_inflated(setup):
 
 def test_collision_and_inside(setup):
     root, sc, gt, fz, meshes = setup
-    assert inside_mesh(np.zeros((1, 3)), *meshes[1])[0]
-    assert not inside_mesh(np.array([[0, 0, -1.0]]), *meshes[1])[0]
-    c = collision_rate(meshes[2], 2, meshes[1], gt, T_REF, tol=0.005, n_samples=2000)
+    assert inside_mesh(np.zeros((1, 3)), *meshes[1], tol=0.005, n_samples=20000)[0]
+    assert not inside_mesh(np.array([[0, 0, -1.0]]), *meshes[1], tol=0.005, n_samples=20000)[0]
+    c = collision_rate(meshes[2], 2, meshes[1], gt, T_REF, tol=0.005, n_points=2000, inside_samples=20000)
     assert c["max"] < 0.02, c
 
 
@@ -117,7 +117,7 @@ def test_tsdf_and_merge(setup):
     for k in gt.part_ids():
         P = fz["xyz"][fz["label"] == k]
         b = np.stack([P.min(0) - 0.03, P.max(0) + 0.03])
-        Vm, Fm = tsdf_part(sc, gt, k, T_REF, b, voxel=0.006)
+        Vm, Fm = tsdf_part(sc, gt, k, T_REF, b, voxel=0.006, trunc=0.024)
         assert len(Fm) > 50
         S = sample_mesh_surface(Vm, Fm, 5000)[0]
         G = sample_mesh_surface(*meshes[k], 40000)[0]

@@ -26,7 +26,6 @@ def main():
     ap.add_argument("--ckpt", required=True)
     ap.add_argument("--frames_dir", required=True)
     ap.add_argument("--out_dir", required=True)
-    ap.add_argument("--allow_missing_keys", action="store_true")
     a = ap.parse_args()
     os.chdir(a.repo)
     sys.path.insert(0, a.repo)
@@ -45,7 +44,7 @@ def main():
     report = {"missing_keys": len(missing), "unexpected_keys": len(unexpected), "missing_examples": missing[:10],
               "unexpected_examples": unexpected[:10], "cfg": a.cfg}
     print(json.dumps(report))
-    if missing and not a.allow_missing_keys:
+    if missing:
         raise RuntimeError("checkpoint thiếu key so với config: sai cặp cfg/ckpt?")
     model = model.cuda().eval()
     wrapped = InferenceWrapper(model, scale=0, train_size=args.image_size, pad_to_train_size=False, tiling=False)

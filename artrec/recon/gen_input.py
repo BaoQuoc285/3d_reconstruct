@@ -66,7 +66,7 @@ def select_t_ref(motion, mode: str | int) -> int:
     if mode == "last":
         return T - 1
     if not motion.joints:
-        return 0
+        raise ValueError(f"không có khớp nào để chọn t_ref theo q (mode={mode})")
     j = next(iter(motion.joints.values()))
     q = np.abs(j.q - j.q[0])
     return int(np.argmin(q)) if mode == "min_q" else int(np.argmax(q))

@@ -36,14 +36,16 @@ def run_omni(cfg, input_dir, out_dir, seed, gen_cfg):
     m = _m(cfg, "omni")
     _run([m["python"], SCRIPTS / "run_omni.py", "--repo", m["repo"], "--input_dir", input_dir, "--out_dir", out_dir,
           "--seed", seed, "--steps", gen_cfg["steps"], "--octree_resolution", gen_cfg["octree_resolution"],
-          "--guidance_scale", gen_cfg["guidance_scale"]] + (["--flashvdm"] if gen_cfg.get("flashvdm") else []),
+          "--guidance_scale", gen_cfg["guidance_scale"]] + (["--flashvdm"] if gen_cfg["flashvdm"] else []),
          Path(out_dir) / "log.txt")
 
 
 def run_hunyuan21(cfg, input_dir, out_dir, seed, gen_cfg):
     m = _m(cfg, "hunyuan21")
+    h = gen_cfg["hunyuan21"]
     _run([m["python"], SCRIPTS / "run_hunyuan21.py", "--repo", m["repo"], "--input_dir", input_dir, "--out_dir", out_dir,
-          "--seed", seed], Path(out_dir) / "log.txt")
+          "--seed", seed, "--steps", h["steps"], "--octree_resolution", h["octree_resolution"],
+          "--guidance_scale", h["guidance_scale"]], Path(out_dir) / "log.txt")
 
 
 def run_xpart(cfg, input_dir, out_dir, seed):

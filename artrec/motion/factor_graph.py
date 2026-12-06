@@ -41,24 +41,26 @@ def _exp_se3(xi: np.ndarray) -> np.ndarray:
 
 @dataclass
 class FGConfig:
-    sigma_flow_px: float = 1.0
-    sigma_depth_m: float = 0.01
-    sigma_track_m: float = 0.01
-    smooth_lambda: float = 10.0
-    huber: float = 1.0
-    use_flow: bool = True
-    use_depth: bool = True
-    use_track: bool = True
-    use_smooth: bool = True
-    optimize_cameras: bool = True
-    n_flow_per_pair_label: int = 300
-    max_nfev: int = 100
-    relabel_px: float = 3.0
-    seed: int = 0
-    t_fix: int = 0
-    low_obs_axis_rad: float = 0.05
-    low_obs_pivot_m: float = 0.05
-    bic_cost: str = "sq"      # "sq": sum r^2 (đúng DESIGN B4); "robust": sum Huber(r) (bớt ảnh hưởng outlier)
+    """Mọi trường lấy từ configs/default.yaml (motion.factor_graph); thiếu key thì lỗi, không có giá trị mặc định."""
+    sigma_flow_px: float
+    sigma_depth_m: float
+    sigma_track_m: float
+    smooth_lambda: float
+    huber: float
+    use_flow: bool
+    use_depth: bool
+    use_track: bool
+    use_smooth: bool
+    optimize_cameras: bool
+    n_flow_per_pair_label: int
+    max_nfev: int
+    relabel_px: float
+    relabel_margin_px: float   # chỉ đổi nhãn khi giả thuyết tốt nhất hơn giả thuyết thứ hai ít nhất ngần này
+    t_fix: int                 # frame có q cố định
+    low_obs_axis_rad: float
+    low_obs_pivot_m: float
+    bic_cost: str              # "sq": sum r^2 (DESIGN B4) | "robust": sum Huber(r)
+    seed: int
 
 
 @dataclass
@@ -266,7 +268,8 @@ class Problem:
         return res.x, res
 
 
-def relabel(obs: Observations, cams: np.ndarray, joints: dict[int, Joint], labels: np.ndarray, thresh_px: float) -> np.ndarray:
+def relabel(obs: Observations, cams: np.ndarray, joints: dict[int, Joint], labels: np.ndarray, thresh_px: float,
+            margin_px: float) -> np.ndarray:
     """Gán lại nhãn pixel vật (1..254) theo part có residual flow nhỏ nhất. Frame cuối giữ nguyên."""
     K = obs.K
     new = labels.copy()
@@ -293,7 +296,7 @@ def relabel(obs: Observations, cams: np.ndarray, joints: dict[int, Joint], label
         ok = E[best, np.arange(len(u))] < thresh_px
         # chỉ đổi nhãn khi hai giả thuyết phân biệt được (chuyển động khác nhau đủ lớn)
         second = np.sort(E, 0)[1] if len(hyps) > 1 else np.full(len(u), np.inf)
-        ok &= second - E[best, np.arange(len(u))] > 0.5
+        ok &= second - E[best, np.arange(len(u))] > margin_px
         new[t][v[ok], u[ok]] = np.array(hyps)[best[ok]]
     return new
 
@@ -339,7 +342,7 @@ def optimize(obs: Observations, cams0: np.ndarray, joints0: dict[int, Joint], la
         rs = prob.residuals(x, split=True)
         info["outer"].append({k: float(np.sqrt(np.mean(v ** 2))) if len(v) else None for k, v in rs.items()})
         if it < n_outer - 1:
-            labels = relabel(obs, cams, joints, labels, cfg.relabel_px)
+            labels = relabel(obs, cams, joints, labels, cfg.relabel_px, cfg.relabel_margin_px)
     info["covariance"] = {k: joint_covariance(prob, res, k) for k in joints}
     for k, c in info["covariance"].items():
         joints[k].extra["covariance"] = c

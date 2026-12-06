@@ -25,7 +25,7 @@ flowchart TD
         WAFT["WAFT<br/>flow + FB check"]:::model
         CAM["B2 camera<br/>RANSAC SE3 trên nền"]
         RES["B1 residual flow<br/>moving map"]
-        TRK["TAPIP3D<br/>hoặc track nối flow"]:::model
+        TRK["TAPIP3D<br/>query: residual lớn + pixel mới lộ"]:::model
         GRP["B2 nhóm part<br/>sequential RANSAC, gộp screw"]
         FG["B3 factor graph<br/>flow + depth + track + smooth"]
         BIC["B4 loại khớp BIC<br/>covariance"]
@@ -96,10 +96,11 @@ Khối xanh: model pretrained, chạy trong venv riêng trên Colab (`scripts/mo
    - Kiểm điểm nằm trong mesh dựa vào dấu của pháp tuyến.
    - Visibility dùng z-buffer dựng từ điểm mẫu.
    - Factor depth lấy tương ứng cố định tại `x + f_obs`, không chiếu lại.
-   - TAPIP3D chỉ đặt query ở frame 0 và frame giữa.
+   - Query TAPIP3D: lưới ở frame 0, pixel mới lộ (flow ngược không khớp), pixel mới bị coi là chuyển động (`artrec/motion/queries.py`).
 4. **Lệch so với DESIGN:** 8 điểm, liệt kê ở cuối `docs/DESIGN.md`.
-5. **Ngưỡng test:** vài ngưỡng trong `tests/` đã nới sau khi xem kết quả giả lập, có ghi lý do. Đó là ngưỡng của test, không phải tiêu chí "Đạt khi" của `PLAN.md`; tiêu chí PLAN không đổi.
-6. **Mức kiểm chứng:** phần hình học mới đúng trên scene giả lập (52 test pass). 6 wrapper model, adapter iTACO real và RBO chưa chạy lần nào.
+5. **Không có nhánh thay thế:** thiếu mask, flow, track thì stage báo lỗi; tham số lấy từ `configs/default.yaml`, thiếu key thì lỗi. Track nối từ flow chỉ còn trong `artrec/synth.py` để test.
+6. **Ngưỡng test:** vài ngưỡng trong `tests/` đã nới sau khi xem kết quả giả lập, có ghi lý do. Đó là ngưỡng của test, không phải tiêu chí "Đạt khi" của `PLAN.md`; tiêu chí PLAN không đổi.
+7. **Mức kiểm chứng:** phần hình học mới đúng trên scene giả lập (52 test pass). 6 wrapper model, adapter iTACO real và RBO chưa chạy lần nào.
 
 ## Tài liệu
 | File | Nội dung |

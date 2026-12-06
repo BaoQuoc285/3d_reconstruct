@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from .geometry.joints import Joint, REVOLUTE, PRISMATIC
-from .geometry.se3 import inv_T, make_T
+from .geometry.se3 import inv_T, make_T, apply_T, backproject_pixels, sample_bilinear, sample_nearest
 from .meshio import write_ply, concat_meshes
 from .scene import SceneWriter, MotionState, save_json, save_labels, fid, BG, BASE
 
@@ -144,3 +144,40 @@ def make_scene(root: str | Path, kind: str = REVOLUTE, T: int = 10, H: int = 96,
         write_ply(gt / "parts" / f"{lbl}.ply", V, F)
     save_json(gt / "meta.json", {"source": "synthetic", "kind": kind, "mesh_state": "frame0"})
     return root
+
+
+# ---- chỉ dùng trong test: thay output TAPIP3D bằng track nối từ flow (flow tính từ GT) ----
+def tracks_from_motion_flow(depths, flows, cameras, K, query_mask: np.ndarray, t0: int = 0, max_n: int = 3000,
+                     seed: int = 0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """TEST ONLY. Nối flow từ frame t0 về sau. Trả (X (T,N,3) world, vis (T,N), uv (T,N,2))."""
+    T = len(depths)
+    v, u = np.nonzero(query_mask & (depths[t0] > 0))
+    if len(u) > max_n:
+        k = np.random.default_rng(seed).choice(len(u), max_n, replace=False)
+        u, v = u[k], v[k]
+    uv = np.zeros((T, len(u), 2))
+    vis = np.zeros((T, len(u)), bool)
+    uv[t0] = np.stack([u, v], -1)
+    vis[t0] = True
+    for t in range(t0, T - 1):
+        fw, valid = flows[t]
+        f, inside = sample_bilinear(fw, uv[t])
+        val, _ = sample_nearest(valid.astype(np.uint8), uv[t])
+        uv[t + 1] = uv[t] + f
+        vis[t + 1] = vis[t] & inside & (val > 0)
+    X = np.zeros((T, len(u), 3))
+    for t in range(T):
+        d, inside = sample_nearest(depths[t], uv[t])
+        ok = vis[t] & inside & (d > 0)
+        vis[t] = ok
+        Xc = backproject_pixels(uv[t][ok], d[ok], K)
+        X[t][ok] = apply_T(inv_T(cameras[t]), Xc)
+    return X, vis, uv
+
+
+
+
+def write_tracks_npz(path, depths, flows, cameras, K, query_mask, max_n: int, seed: int) -> None:
+    """TEST ONLY: ghi tracks.npz đúng định dạng run_tapip3d.py (coords world, visibs, extrinsics)."""
+    X, vis, _ = tracks_from_motion_flow(depths, flows, cameras, K, query_mask, t0=0, max_n=max_n, seed=seed)
+    np.savez_compressed(path, coords=X, visibs=vis, extrinsics=cameras)

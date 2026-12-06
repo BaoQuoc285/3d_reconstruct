@@ -1,6 +1,6 @@
 """B2. Track 3D, nhóm part bằng sequential RANSAC + Kabsch, gộp nhóm cùng screw, khởi tạo khớp.
 
-Track: (T,N,3) world + vis (T,N). Nguồn: TAPIP3D (scripts/models/run_tapip3d.py) hoặc chuỗi flow (tracks_from_flow).
+Track: (T,N,3) world + vis (T,N) từ TAPIP3D (scripts/models/run_tapip3d.py).
 """
 from __future__ import annotations
 
@@ -8,34 +8,6 @@ import numpy as np
 
 from ..geometry.joints import Joint, REVOLUTE, PRISMATIC, fit_revolute, fit_prismatic, joint_transform
 from ..geometry.se3 import kabsch, apply_T, inv_T, backproject_pixels, sample_bilinear, sample_nearest, make_T
-
-
-def tracks_from_flow(depths, flows, cameras, K, query_mask: np.ndarray, t0: int = 0, max_n: int = 3000,
-                     seed: int = 0) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Nối flow từ frame t0 về sau. Trả (X (T,N,3) world, vis (T,N), uv (T,N,2))."""
-    T = len(depths)
-    v, u = np.nonzero(query_mask & (depths[t0] > 0))
-    if len(u) > max_n:
-        k = np.random.default_rng(seed).choice(len(u), max_n, replace=False)
-        u, v = u[k], v[k]
-    uv = np.zeros((T, len(u), 2))
-    vis = np.zeros((T, len(u)), bool)
-    uv[t0] = np.stack([u, v], -1)
-    vis[t0] = True
-    for t in range(t0, T - 1):
-        fw, valid = flows[t]
-        f, inside = sample_bilinear(fw, uv[t])
-        val, _ = sample_nearest(valid.astype(np.uint8), uv[t])
-        uv[t + 1] = uv[t] + f
-        vis[t + 1] = vis[t] & inside & (val > 0)
-    X = np.zeros((T, len(u), 3))
-    for t in range(T):
-        d, inside = sample_nearest(depths[t], uv[t])
-        ok = vis[t] & inside & (d > 0)
-        vis[t] = ok
-        Xc = backproject_pixels(uv[t][ok], d[ok], K)
-        X[t][ok] = apply_T(inv_T(cameras[t]), Xc)
-    return X, vis, uv
 
 
 def fit_group_motion(X: np.ndarray, vis: np.ndarray, idx: np.ndarray, ref: int) -> np.ndarray | None:
@@ -71,15 +43,14 @@ def group_residuals(X: np.ndarray, vis: np.ndarray, M: np.ndarray, ref: int, min
     return r
 
 
-def sequential_ransac(X: np.ndarray, vis: np.ndarray, thresh: float = 0.01, iters: int = 300, min_group: int = 30,
-                      max_groups: int = 6, seed: int = 0, min_frames: int | None = None) -> list[dict]:
+def sequential_ransac(X: np.ndarray, vis: np.ndarray, thresh: float, iters: int, min_group: int,
+                      max_groups: int, seed: int, *, min_frames: int) -> list[dict]:
     """Tìm lần lượt nhóm track chuyển động cứng lớn nhất. Trả list {idx, M (T,4,4), ref}.
 
-    Chỉ dùng track thấy ở ít nhất min_frames frame (mặc định max(3, T//2)); track ngắn để không gán nhãn.
+    Chỉ dùng track thấy ở ít nhất min_frames frame; track ngắn để không gán nhãn.
     """
     rng = np.random.default_rng(seed)
     T, N, _ = X.shape
-    min_frames = max(3, T // 2) if min_frames is None else min_frames
     ref = int(np.argmax(vis.sum(1)))
     remaining = np.nonzero(vis[ref] & (vis.sum(0) >= min(min_frames, T)))[0]
     groups = []

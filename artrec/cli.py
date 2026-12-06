@@ -264,20 +264,19 @@ def st_merge(a, cfg):
         info["after"][k] = st
     if cc["remove"] == "base" and 1 in filt:
         for k in [k for k in filt if k != 1 and k in ms.joints]:
-            filt[1], nrem = remove_base_swept(filt[1], filt[k], k, ms, t_ref, cc["tol"])
+            filt[1], nrem = remove_base_swept(filt[1], filt[k], k, ms, t_ref, cc["tol"], cc["inside_samples"])
             info["after"][1][f"removed_swept_by_{k}"] = nrem
-    info["collision_before"] = {k: collision_rate(gen[k], k, gen[1], ms, t_ref, cc["tol"])["max"]
+    info["collision_before"] = {k: collision_rate(gen[k], k, gen[1], ms, t_ref, cc["tol"], cc["n_points"], cc["inside_samples"])["max"]
                                 for k in gen if k != 1 and 1 in gen and k in ms.joints}
-    info["collision_after"] = {k: collision_rate(filt[k], k, filt[1], ms, t_ref, cc["tol"])["max"]
+    info["collision_after"] = {k: collision_rate(filt[k], k, filt[1], ms, t_ref, cc["tol"], cc["n_points"], cc["inside_samples"])["max"]
                                for k in filt if k != 1 and 1 in filt and k in ms.joints and len(filt[k][1])}
     final = {}
     for k in labels:
         P = fz["xyz"][fz["label"] == k]
         if len(P) == 0:
-            final[k] = filt[k]
-            continue
+            raise RuntimeError(f"part {k} không có điểm đo sau state fusion, không dựng được bề mặt đo")
         b = np.stack([P.min(0) - mc["bounds_margin"], P.max(0) + mc["bounds_margin"]])
-        meas = tsdf_part(sc, ms, k, t_ref, b, voxel=mc["voxel"])
+        meas = tsdf_part(sc, ms, k, t_ref, b, voxel=mc["voxel"], trunc=mc["trunc_voxels"] * mc["voxel"])
         final[k], mi = merge_measured_generated(meas, filt[k], mc["gen_min_dist"])
         info["after"][k]["merge"] = mi
         write_ply(out / "mesh" / f"measured_{k}.ply", *meas)
@@ -285,12 +284,9 @@ def st_merge(a, cfg):
         write_ply(out / "mesh" / f"{k}.ply", V, F)
     p = write_urdf(out, final, {k: j for k, j in ms.joints.items() if k in final}, t_ref)
     info["fk_max_err_m"] = fk_check(p, final, {k: j for k, j in ms.joints.items() if k in final}, t_ref)
-    try:
-        from .export.urdf import yourdfpy_check
+    from .export.urdf import yourdfpy_check   # bắt buộc: thiếu yourdfpy thì báo lỗi
 
-        info["yourdfpy_max_err"] = yourdfpy_check(p, {k: j for k, j in ms.joints.items() if k in final}, t_ref)
-    except ImportError:
-        info["yourdfpy_max_err"] = "yourdfpy chưa cài"
+    info["yourdfpy_max_err"] = yourdfpy_check(p, {k: j for k, j in ms.joints.items() if k in final}, t_ref)
     save_json(out / "mesh" / "merge.json", info)
     save_json(out / "mesh" / "recon.json", {"t_ref": t_ref, "parts_from": a.parts})
     write_run_meta(out / "mesh", "merge", {"free_space": fs, "collision": cc, "merge": mc}, cfg["seed"])
@@ -306,7 +302,7 @@ def st_evaluate(a, cfg):
     md = out / a.mesh_dir
     meshes = {int(p.stem): read_mesh(p) for p in md.glob("*.ply") if p.stem.isdigit()}
     W = None
-    src = load_json(out / "motion_source.json")["source"] if (out / "motion_source.json").exists() else "estimated"
+    src = load_json(out / "motion_source.json")["source"]   # bắt buộc: stage oracle hoặc motion ghi file này
     if src != "oracle":
         gt = GroundTruth(Path(a.scene) / "gt", allow=True)
         W = np.linalg.inv(gt.cameras[0]) @ MotionState.load(out).cameras[0]
@@ -338,45 +334,33 @@ def st_flow(a, cfg):
 
 
 def st_camera(a, cfg):
-    from .motion.estimate import load_inputs
-    from .motion.camera import estimate_cameras
+    from .motion.estimate import init_camera_and_residual
 
-    sc, w = Scene(a.scene), _work(a.out)
-    mc = cfg["motion"]
-    obj, hand, flows = load_inputs(sc, w, mc)
-    D = sc.depths()
-    C, st = estimate_cameras(D, flows, ~obj & ~hand & (D > 0), sc.K, mc["ransac_thresh_m"], mc["ransac_iters"], seed=cfg["seed"])
-    np.save(w / "camera_init.npy", C)
-    save_json(w / "camera_init.json", st)
-    write_run_meta(w, "camera", mc, cfg["seed"])
+    w = _work(a.out)
+    r = init_camera_and_residual(a.scene, w, cfg["motion"], cfg["seed"])
+    write_run_meta(w, "camera", cfg["motion"], cfg["seed"])
+    print(json.dumps({"moving_pixels_per_frame": r["moving_pixels_per_frame"]}))
 
 
 def st_tracks(a, cfg):
-    """Query TAPIP3D: lưới trên mask vật (trừ tay) ở frame 0 và frame giữa, tọa độ world theo camera_init."""
-    from .geometry.se3 import backproject, apply_T, inv_T
-    from .scene import load_mask
+    """TAPIP3D với query ở nơi residual lớn và pixel mới lộ ra (artrec/motion/queries.py)."""
+    from .motion.estimate import load_inputs
+    from .motion.queries import select_queries
 
-    sc, w = Scene(a.scene), _work(a.out)
+    sc, w, mc = Scene(a.scene), _work(a.out), cfg["motion"]
     C = np.load(w / "camera_init.npy")
+    obj, hand, _ = load_inputs(sc, w, mc)
+    moving = np.load(w / "moving_map.npz")["a"]
+    q, info = select_queries(sc, w, C, obj & ~hand, moving, mc["query_stride"], mc["query_max"], mc["fb_alpha"],
+                             mc["fb_beta"], cfg["seed"])
+    print("queries:", info)
     T = sc.n_frames
-    st = cfg["motion"]["tapip3d_query_stride"]
-    q = []
-    for t in sorted({0, T // 2}):
-        m = load_mask(w / "masks" / "obj" / f"{fid(t)}.png")
-        hp = w / "masks" / "hand" / f"{fid(t)}.png"
-        if hp.exists():
-            m &= ~load_mask(hp)
-        grid = np.zeros_like(m)
-        grid[::st, ::st] = True
-        X, _ = backproject(sc.depth(t), sc.K, m & grid)
-        Xw = apply_T(inv_T(C[t]), X)
-        q.append(np.hstack([np.full((len(Xw), 1), t), Xw]))
-    q = np.vstack(q).astype(np.float32)
     video = np.stack([sc.rgb(t) for t in range(T)])
     np.savez(w / "tapip3d_input.npz", video=video, depths=sc.depths().astype(np.float32),
              intrinsics=np.repeat(sc.K[None], T, 0).astype(np.float32), extrinsics=C.astype(np.float32), query_point=q)
     models.run_tapip3d(cfg, w / "tapip3d_input.npz", w)
-    write_run_meta(w, "tracks", {"n_queries": int(len(q)), "stride": st}, 0)
+    save_json(w / "queries.json", info)
+    write_run_meta(w, "tracks", mc | {"queries": info}, cfg["seed"])
 
 
 def st_motion(a, cfg):

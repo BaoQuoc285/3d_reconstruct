@@ -37,7 +37,7 @@ def oriented_normals(V, F) -> np.ndarray:
     return -n if vol < 0 else n
 
 
-def inside_mesh(X: np.ndarray, V: np.ndarray, F: np.ndarray, tol: float = 0.005, n_samples: int = 50000, seed: int = 0) -> np.ndarray:
+def inside_mesh(X: np.ndarray, V: np.ndarray, F: np.ndarray, tol: float, n_samples: int, seed: int = 0) -> np.ndarray:
     """X nằm trong mesh sâu hơn tol (xấp xỉ bằng pháp tuyến của điểm mẫu gần nhất)."""
     S, fi = sample_mesh_surface(V, F, n_samples, seed=seed)
     N = oriented_normals(V, F)[fi]
@@ -46,37 +46,34 @@ def inside_mesh(X: np.ndarray, V: np.ndarray, F: np.ndarray, tol: float = 0.005,
     return sd < -tol
 
 
-def collision_rate(moving: tuple, label: int, base: tuple, motion, t_ref: int, tol: float = 0.005,
-                   n_samples: int = 5000) -> dict:
+def collision_rate(moving: tuple, label: int, base: tuple, motion, t_ref: int, tol: float, n_points: int,
+                   inside_samples: int) -> dict:
     """Tỉ lệ điểm part động nằm trong base, trung bình và max theo frame (base đứng yên trong world)."""
-    P, _ = sample_mesh_surface(*moving, n_samples)
+    P, _ = sample_mesh_surface(*moving, n_points)
     rates = []
     for t in range(len(motion.cameras)):
         Pt = apply_T(part_transform(motion.joints, label, t, t_from=t_ref), P)
-        rates.append(float(inside_mesh(Pt, *base, tol=tol).mean()))
+        rates.append(float(inside_mesh(Pt, *base, tol=tol, n_samples=inside_samples).mean()))
     return {"mean": float(np.mean(rates)), "max": float(np.max(rates)), "per_frame": rates}
 
 
-def remove_base_swept(base: tuple, moving: tuple, label: int, motion, t_ref: int, tol: float = 0.005,
-                      keep_mask: np.ndarray | None = None) -> tuple[tuple, int]:
+def remove_base_swept(base: tuple, moving: tuple, label: int, motion, t_ref: int, tol: float,
+                      inside_samples: int) -> tuple[tuple, int]:
     """Bỏ vertex base (sinh) nằm trong part động ở một q_t nào đó (vd. base sinh lấp kín hộc ngăn kéo)."""
     Vb, Fb = base
     bad = np.zeros(len(Vb), bool)
     for t in range(len(motion.cameras)):
         A = part_transform(motion.joints, label, t, t_from=t_ref)
         Vm = apply_T(A, moving[0])
-        bad |= inside_mesh(Vb, Vm, moving[1], tol=tol)
-    if keep_mask is not None:
-        bad &= ~keep_mask
+        bad |= inside_mesh(Vb, Vm, moving[1], tol=tol, n_samples=inside_samples)
     return remove_faces_with_bad_vertices(Vb, Fb, bad)
 
 
-def tsdf_part(scene, motion, label: int, t_ref: int, bounds: np.ndarray, voxel: float = 0.005, trunc: float | None = None,
+def tsdf_part(scene, motion, label: int, t_ref: int, bounds: np.ndarray, voxel: float, trunc: float,
               frames: list[int] | None = None) -> tuple[np.ndarray, np.ndarray]:
     """TSDF ở hệ canonical của part. Trả mesh (V,F) bằng marching cubes (skimage)."""
     from skimage.measure import marching_cubes
 
-    trunc = trunc or 4 * voxel
     lo, hi = bounds
     dims = np.ceil((hi - lo) / voxel).astype(int) + 1
     gi = np.stack(np.meshgrid(*[np.arange(d) for d in dims], indexing="ij"), -1).reshape(-1, 3)
@@ -99,16 +96,16 @@ def tsdf_part(scene, motion, label: int, t_ref: int, bounds: np.ndarray, voxel: 
     vol = tsdf.reshape(dims)
     obs = (w > 0).reshape(dims)
     if not obs.any() or vol[obs].min() > 0 or vol[obs].max() < 0:
-        return np.zeros((0, 3)), np.zeros((0, 3), np.int64)
+        raise RuntimeError(f"TSDF của part {label} không có bề mặt (không voxel nào có phân biệt trong/ngoài)")
     Vg, Fg, _, _ = marching_cubes(np.where(obs, vol, 1.0), level=0.0, mask=obs)
     return lo + Vg * voxel, Fg.astype(np.int64)
 
 
-def merge_measured_generated(measured: tuple, generated: tuple, gen_min_dist: float = 0.01) -> tuple[tuple, dict]:
+def merge_measured_generated(measured: tuple, generated: tuple, gen_min_dist: float) -> tuple[tuple, dict]:
     Vm, Fm = measured
     Vg, Fg = generated
     if len(Fm) == 0:
-        return generated, {"kept_generated_faces": int(len(Fg)), "measured_faces": 0}
+        raise RuntimeError("mesh đo được rỗng, không merge")
     S, _ = sample_mesh_surface(Vm, Fm, 50000)
     d, _ = nn_dist(Vg, S)
     far = d > gen_min_dist

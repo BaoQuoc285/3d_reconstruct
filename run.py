@@ -7,7 +7,8 @@ Chạy hết các stage, KHÔNG đọc gt/: masks -> flow -> camera -> tracks ->
 import argparse
 import sys
 
-from artrec.cli import main as cli
+from artrec.cli import main as cli, DEFAULT_CFG
+from artrec.stage import load_config
 
 STEPS = ["masks", "flow", "camera", "tracks", "motion", "fuse", "gen", "align", "split", "merge"]
 
@@ -18,20 +19,21 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--config", action="append", default=None)
     ap.add_argument("--from", dest="start", default=STEPS[0], choices=STEPS)
-    ap.add_argument("--seed", type=int, default=1234)
-    ap.add_argument("--no_tapip3d", action="store_true", help="bỏ TAPIP3D, dùng track nối từ flow")
+    ap.add_argument("--seed", type=int, required=True)
     a = ap.parse_args()
+    cfgs = a.config or [str(DEFAULT_CFG)]
+    pc = load_config(cfgs)["pipeline"]
     base = ["--scene", a.scene, "--out", a.out]
-    for c in a.config or []:
+    for c in cfgs:
         base += ["--config", c]
     extra = {
-        "gen": ["--setup", "B", "--seeds", str(a.seed)],
-        "align": ["--setup", "B", "--methods", "icp_vis"],
-        "split": ["--setup", "B", "--seed", str(a.seed), "--align_method", "icp_vis"],
+        "gen": ["--setup", pc["gen_setup"], "--seeds", str(a.seed)],
+        "align": ["--setup", pc["gen_setup"], "--methods", pc["align_method"]],
+        "split": ["--setup", pc["gen_setup"], "--seed", str(a.seed), "--align_method", pc["align_method"],
+                  "--method", pc["split_method"]],
+        "merge": ["--parts", pc["split_method"]],
     }
     for s in STEPS[STEPS.index(a.start):]:
-        if s == "tracks" and a.no_tapip3d:
-            continue
         print(f"===== {s}", flush=True)
         cli([s] + base + extra.get(s, []))
     return 0

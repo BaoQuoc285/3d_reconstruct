@@ -13,12 +13,13 @@ from artrec.geometry.joints import part_transform, REVOLUTE
 from artrec.geometry.se3 import apply_T
 from artrec.meshio import read_mesh, write_ply, subdivide, concat_meshes
 from artrec.recon.gen_input import omni_normalize
-from artrec.scene import GroundTruth, load_json
+from artrec.scene import GroundTruth, Scene, load_json
 from artrec.synth import make_scene
 
 import sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from test_m7_synth import make_motion_inputs   # noqa: E402
+from artrec.synth import write_tracks_npz   # noqa: E402
 
 FAST = {"eval": {"n_samples": 20000}, "seeds": [7]}
 
@@ -68,12 +69,19 @@ def test_oracle_recon_pipeline(tmp_path, scene):
 
 def test_motion_pipeline(tmp_path, scene):
     out = tmp_path / "out"
-    make_motion_inputs(scene, out / "motion_work")
+    work = out / "motion_work"
+    make_motion_inputs(scene, work)
     cfg = _cfg(tmp_path, {"motion": {"ransac_thresh_m": 0.01, "ransac_iters": 300, "group_iters": 100, "min_group": 20,
-                                     "n_tracks": 1500, "n_outer": 2,
-                                     "factor_graph": {"n_flow_per_pair_label": 150, "max_nfev": 30}}})
+                                     "n_outer": 2, "factor_graph": {"n_flow_per_pair_label": 150, "max_nfev": 30}}})
     base = ["--scene", str(scene), "--out", str(out), "--config", cfg]
     cli(["camera"] + base)
+    # thay TAPIP3D bằng track nối từ flow GT (test); stage `tracks` thật cần GPU + TAPIP3D
+    from artrec.motion.estimate import load_inputs
+    from artrec.stage import load_config as lc
+    sc = Scene(scene)
+    obj, hand, flows = load_inputs(sc, work, lc([cfg])["motion"])
+    write_tracks_npz(work / "tracks.npz", sc.depths(), flows, np.load(work / "camera_init.npy"), sc.K,
+                     obj[0] & ~hand[0] & (sc.depth(0) > 0), 1500, 0)
     cli(["motion"] + base)
     cli(["eval-motion"] + base)
     r = load_json(out / "motion_metrics.json")

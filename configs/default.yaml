@@ -3,6 +3,11 @@
 seed: 1234
 seeds: [1234, 1235, 1236]        # M3: cùng 3 seed cho mọi cấu hình
 
+pipeline:                         # run.py (E2E, không đọc gt/)
+  gen_setup: B                    # B = Omni + điểm đo (partial)
+  align_method: icp_vis
+  split_method: xpart
+
 fusion:
   voxel: 0.003                    # m, downsample sau state fusion (từng part)
   max_per_frame: 50000
@@ -15,6 +20,10 @@ gen:
   octree_resolution: 512
   guidance_scale: 4.5
   flashvdm: false
+  hunyuan21:                      # tham số mặc định trong minimal_demo / pipeline của Hunyuan3D-2.1
+    steps: 50
+    octree_resolution: 384
+    guidance_scale: 5.0
 
 align:
   methods: [denorm, icp, icp_vis] # B (Omni); A (Hunyuan3D-2.1) luôn dùng multistart, multistart_vis
@@ -33,10 +42,13 @@ free_space:
 
 collision:
   tol: 0.005                      # m
+  n_points: 5000                  # điểm lấy mẫu trên part động
+  inside_samples: 50000           # điểm mẫu bề mặt dùng cho phép thử "trong mesh"
   remove: base                    # base | moving | none : bỏ vertex sinh của base nằm trong part động ở q_t quan sát
 
 merge:
   voxel: 0.005                    # m, TSDF
+  trunc_voxels: 4                 # ngưỡng cắt TSDF = trunc_voxels * voxel
   gen_min_dist: 0.01              # m, bề mặt sinh chỉ giữ nếu cách bề mặt đo > 1 cm
   bounds_margin: 0.05
 
@@ -54,12 +66,14 @@ motion:
   ransac_iters: 1000
   sigma_flow_px: 1.0
   chi2_thresh: 9.21               # 2 bậc tự do, 99%
-  use_tapip3d: true
-  n_tracks: 3000
-  tapip3d_query_stride: 8         # px, lưới query trên mask vật
+  query_stride: 8                 # px, lưới query TAPIP3D trên mask vật (frame 0, pixel mới lộ, pixel mới chuyển động)
+  query_max: 20000                # giới hạn tổng số query
   group_thresh_m: 0.01
   group_iters: 300
   min_group: 30
+  max_groups: 6
+  min_track_frac: 0.5             # track phải thấy ở >= min_track_frac * T frame
+  min_track_frames_min: 3         # và ít nhất ngần này frame
   same_screw: {ang_deg: 5.0, dist_m: 0.02, q_tol_rev_deg: 3.0, q_tol_pri_m: 0.01}
   n_outer: 3
   factor_graph:
@@ -76,6 +90,8 @@ motion:
     n_flow_per_pair_label: 300
     max_nfev: 100
     relabel_px: 3.0
+    relabel_margin_px: 0.5
+    t_fix: 0                      # frame có q cố định
     bic_cost: sq                  # sq = DESIGN B4; robust = cost Huber (đề xuất, chờ duyệt)
     low_obs_axis_rad: 0.05
     low_obs_pivot_m: 0.05
